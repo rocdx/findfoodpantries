@@ -57,7 +57,7 @@ export default function Pantry() {
 
         if (!existingScript) {
           const script = document.createElement('script');
-          script.src = `https://maps.googleapis.com/maps/api/js?key=AIzaSyDGLn8aVx7RLPS9qlbTtcgLqBYzj_nJB2k&libraries=places`;
+          script.src = `https://maps.googleapis.com/maps/api/js?key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY}&libraries=places`;
           script.id = 'googleMaps';
           document.body.appendChild(script);
 

@@ -1,0 +1,10 @@
+# Dependencies and build output
+node_modules/
+.next/
+out/
+
+# Vercel
+.vercel
+
+# OS / editor
+.DS_Store

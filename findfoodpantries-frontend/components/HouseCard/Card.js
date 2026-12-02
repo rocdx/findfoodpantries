@@ -1,6 +1,16 @@
 'use client'
 import React, { useState, useEffect } from 'react'
 
+// Shown when a pantry has no image or its image can't be loaded
+const PLACEHOLDER_IMAGE =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="208" viewBox="0 0 400 208">' +
+        '<rect width="400" height="208" fill="#e5e7eb"/>' +
+        '<text x="200" y="110" font-family="sans-serif" font-size="18" fill="#6b7280" text-anchor="middle">Food Pantry</text>' +
+        '</svg>'
+    );
+
 export default function Card({ imageUrl, title, description, foodPantryURL }) {
     const [isExpanded, setExpanded] = useState(false);
 
@@ -64,7 +74,14 @@ export default function Card({ imageUrl, title, description, foodPantryURL }) {
     return (
         <div className="border-2 border-gray-400 rounded-lg overflow-hidden hover:shadow-lg transition-shadow duration-300">
             <a href={foodPantryURL} target="_blank" rel="noopener noreferrer">
-                <img src={imageUrl} alt={description} className="w-full h-52 object-cover"/>
+                <img
+                    src={imageUrl || PLACEHOLDER_IMAGE}
+                    alt={description}
+                    className="w-full h-52 object-cover"
+                    onError={(e) => {
+                        if (e.currentTarget.src !== PLACEHOLDER_IMAGE) e.currentTarget.src = PLACEHOLDER_IMAGE;
+                    }}
+                />
             </a>
             <div className="p-4">
                 <h2 className="text-lg font-bold mb-2">{title}</h2>

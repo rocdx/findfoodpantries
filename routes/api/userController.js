@@ -10,132 +10,78 @@ const nodemailer = require("nodemailer")
 require('dotenv').config();
 const axios = require("axios")
 
-const AWS = require('aws-sdk');
-// AWS S3 configuration
+const { put } = require('@vercel/blob');
 
-const s3 = new AWS.S3({
-    region: process.env.AWS_REGION,
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+// Uploads an image to Vercel Blob storage, then saves the pantry with its image URL.
+const saveImageAndPantry = async (res, fileData, originalName, contentType, pantryDetails) => {
+  const safeName = (originalName || 'image.png').replace(/[^\w.-]/g, '_');
+  const blob = await put(`pantries/${Date.now()}-${safeName}`, fileData, {
+    access: 'public',
+    contentType: contentType || 'application/octet-stream',
   });
+  pantryDetails.imageURL = blob.url;
 
+  const newPantry = new FoodPantry(pantryDetails);
+  await newPantry.save();
 
-
-  const uploadFileToS3 = (uploadParams) => {
-    return new Promise((resolve, reject) => {
-      s3.upload(uploadParams, (err, data) => {
-        if (err) {
-          return reject(err);
-        }
-        resolve(data);
-      });
-    });
-  };
-  
+  return res.status(200).json({
+    message: 'Image uploaded and pantry created successfully',
+    pantry: newPantry,
+  });
+};
 
 router.post('/upload/image', async (req, res) => {
   if (req.is('application/json')) {
-    // Handle JSON data (Production)
+    // JSON body with a base64-encoded file
     const { file, fileName, fileType, ...pantryDetails } = req.body;
-
-    // Validate required fields
     if (!file) {
       return res.status(400).json({ error: 'File is required' });
     }
-
-    // Decode the base64-encoded file
-    const fileData = Buffer.from(file, 'base64');
-
-    // Use provided fileName and fileType if available
-    const uploadFileName = `${Date.now()}-${fileName || 'image.png'}`;
-    const contentType = fileType || 'application/octet-stream';
-
-    const uploadParams = {
-      Bucket: process.env.AWS_S3_BUCKET_NAME,
-      Key: uploadFileName,
-      Body: fileData,
-      ContentType: contentType,
-    };
-
     try {
-      // Upload the file to S3
-      const s3Data = await uploadFileToS3(uploadParams);
-      pantryDetails.imageURL = s3Data.Location;
-
-      // Save to MongoDB
-      const newPantry = new FoodPantry(pantryDetails);
-      await newPantry.save();
-
-      return res.status(200).json({
-        message: 'File uploaded to S3 and pantry created successfully',
-        pantry: newPantry,
-      });
+      await saveImageAndPantry(res, Buffer.from(file, 'base64'), fileName, fileType, pantryDetails);
     } catch (error) {
-      console.error('Error uploading to S3 or creating pantry:', error);
-      res.status(500).json({ error: 'Error uploading the file to S3 or creating the pantry document' });
+      console.error('Error uploading image or creating pantry:', error);
+      res.status(500).json({ error: 'Error uploading the image or creating the pantry' });
     }
   } else if (req.is('multipart/form-data')) {
-    // Handle multipart/form-data using Busboy (Local Development)
+    // Regular form upload (what the website sends)
     const busboy = Busboy({ headers: req.headers });
-    let fileData;
-    let fileName;
-    let contentType;
-    let pantryDetails = {};
+    const pantryDetails = {};
+    let filePromise = null;
 
-    // Existing Busboy code...
     busboy.on('field', (fieldname, value) => {
       pantryDetails[fieldname] = value;
-      console.log(`Field [${fieldname}]: value: ${value}`);
     });
 
-    busboy.on('file', (fieldname, file, filename, encoding, mimetype) => {
-      fileName = `${Date.now()}-${filename.filename}`;
-      contentType = mimetype;
-      console.log(`File [${fieldname}]: filename: ${filename.filename}, encoding: ${encoding}, mimetype: ${mimetype}`);
-
-      const fileChunks = [];
-
-      file.on('data', (data) => {
-        fileChunks.push(data);
-      });
-
-      file.on('end', async () => {
-        fileData = Buffer.concat(fileChunks);
-
-        const uploadParams = {
-          Bucket: process.env.AWS_S3_BUCKET_NAME,
-          Key: fileName,
-          Body: fileData,
-          ContentType: contentType,
-        };
-
-        try {
-          // Upload the file to S3
-          const s3Data = await uploadFileToS3(uploadParams);
-          pantryDetails.imageURL = s3Data.Location;
-
-          // Save to MongoDB
-          const newPantry = new FoodPantry(pantryDetails);
-          await newPantry.save();
-
-          return res.status(200).json({
-            message: 'File uploaded to S3 and pantry created successfully',
-            pantry: newPantry,
-          });
-        } catch (error) {
-          console.error('Error uploading to S3 or creating pantry:', error);
-          res.status(500).json({ error: 'Error uploading the file to S3 or creating the pantry document' });
-        }
+    busboy.on('file', (fieldname, file, info) => {
+      const chunks = [];
+      filePromise = new Promise((resolve, reject) => {
+        file.on('data', (data) => chunks.push(data));
+        file.on('end', () => resolve({ data: Buffer.concat(chunks), name: info.filename, type: info.mimeType }));
+        file.on('error', reject);
       });
     });
 
-    busboy.on('finish', () => {
-      console.log('Busboy finished parsing the form.');
+    busboy.on('finish', async () => {
+      if (!filePromise) {
+        return res.status(400).json({ error: 'File is required' });
+      }
+      try {
+        const uploaded = await filePromise;
+        await saveImageAndPantry(res, uploaded.data, uploaded.name, uploaded.type, pantryDetails);
+      } catch (error) {
+        console.error('Error uploading image or creating pantry:', error);
+        res.status(500).json({ error: 'Error uploading the image or creating the pantry' });
+      }
+    });
+
+    busboy.on('error', (error) => {
+      console.error('Error reading upload:', error);
+      res.status(400).json({ error: 'Could not read the uploaded file' });
     });
 
     req.pipe(busboy);
   } else {
-    // Unsupported Content-Type
     res.status(415).json({ error: 'Unsupported content type' });
   }
 });
@@ -206,7 +152,7 @@ router.get("/fetch/pantries/:zipcode", async (req, res) => {
     try {
         const zipcode = parseInt(req.params.zipcode, 10);
         console.log(zipcode);
-        const googleAPIUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${zipcode}&key=AIzaSyDGLn8aVx7RLPS9qlbTtcgLqBYzj_nJB2k`
+        const googleAPIUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${zipcode}&key=${process.env.GOOGLE_MAPS_API_KEY}`
         const countyResult = await axios.get(googleAPIUrl)
         console.log(countyResult)
         console.log(JSON.stringify(countyResult.data.results))
@@ -276,19 +222,19 @@ router.post("/subscribe/foodbank", async (req, res) => {
 
     try {
         await newInquiry.save()
-        console.log(process.env.OAUTH_CLIENTID)
         const transporter = nodemailer.createTransport({
             service: "gmail",
             auth: {
                 type: "OAuth2",
-                user: userEmail,
-                clientId: "28930876920-cqdk4q1cu8o2cfojqlgc2ammvfddfqhb.apps.googleusercontent.com",
-                clientSecret: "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",
-                refreshToken: "1//042LAnYC_urVLCgYIARAAGAQSNwF-L9Ir-kHvnL0Wfjnahib-2-4rgmtsHjsEvcQlNvDUqtdP1plIoeysA2qz0cfqNfps11WBYJs"
+                user: process.env.GMAIL_USER,
+                clientId: process.env.GMAIL_CLIENT_ID,
+                clientSecret: process.env.GMAIL_CLIENT_SECRET,
+                refreshToken: process.env.GMAIL_REFRESH_TOKEN
             }
         }) 
         const mailOptions = {
-            from: userEmail,
+            from: process.env.GMAIL_USER,
+            replyTo: userEmail,
             to: foodBankEmail,
             subject: `${firstName} ${lastName} has subscribed to your food bank`,
             html: `<strong>First Name:</strong> ${firstName}<br>` +

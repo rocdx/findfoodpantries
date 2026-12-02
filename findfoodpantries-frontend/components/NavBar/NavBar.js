@@ -16,7 +16,7 @@ export default function NavBar() {
   };
 
   const handleSignIn = async () => {
-    await signIn('google', { callbackUrl: 'http://localhost:3000/contact' })
+    await signIn('google', { callbackUrl: '/contact' })
   }
 
   console.log(session?.user?.email)

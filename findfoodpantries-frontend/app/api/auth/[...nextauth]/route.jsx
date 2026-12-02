@@ -2,11 +2,8 @@ import NextAuth from "next-auth/next";
 import GoogleProvider from "next-auth/providers/google";
 import axios from "axios";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
-const FOOD_API = 'https://d9m68ewxdg.execute-api.us-east-1.amazonaws.com/prod/foodPantryRouter';
-
-const isProduction = process.env.NODE_ENV === 'production';
-const BASE_URL = isProduction ? FOOD_API : API_URL;
+// Base URL of the backend API, e.g. https://<backend>.vercel.app/api/v1/user
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1/user';
 
 const handler = NextAuth({
   providers: [
@@ -21,118 +18,52 @@ const handler = NextAuth({
     maxAge: 30 * 24 * 60 * 60, // 30 days in seconds
   },
   callbacks: {
-    async signIn({ user, account, profile }) {
-      console.log("User attempting to sign in:", user);
-
-      const authToken = {
-        user: {
-          name: user.name,
-          email: user.email,
-          image: user.image,
-        },
-        expires: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(), // 30 days from now
-      };
-
-      console.log("Generated authToken:", authToken);
-
+    async signIn({ user }) {
       try {
-        let response;
-        const fetchUserConfig = {
-          method: 'post',
-          url: BASE_URL,
-          data: {
-            apiType: "user",
-            apiOperation: "get",
-            config: {
-              pathTemplate: "/{email}",
-              parameters: {
-                email: user.email,
-              },
+        // Look up the user in our database
+        const response = await axios.get(`${API_URL}/${user.email}`);
+
+        if (response.status === 200 && response.data.message === "no such user exists") {
+          // First sign-in: create the user
+          const spaceIndex = user.name.indexOf(' ');
+          const firstName = spaceIndex !== -1 ? user.name.substring(0, spaceIndex) : user.name;
+          const lastName = spaceIndex !== -1 ? user.name.substring(spaceIndex + 1) : '';
+
+          const userData = {
+            firstName: firstName,
+            lastName: lastName,
+            authEmail: user.email,
+            prefEmail: "",
+            phoneNumber: "",
+            zipcode: 92805,
+          };
+
+          const createResponse = await axios.post(`${API_URL}/create/user`, userData, {
+            headers: {
+              'Content-Type': 'application/json',
             },
-          },
-        };
-
-        if (isProduction) {
-          response = await axios(fetchUserConfig);
-        } else {
-          console.log("Fetching user in development mode");
-          response = await axios.get(`${BASE_URL}/${user.email}`, {
-            withCredentials: true,
           });
-        }
 
-        // Check if user exists or not based on the response
-        if (response.status === 200) {
-          if (response.data.message === "no such user exists") {
-            console.log("User not found, creating a new user");
-
-            const spaceIndex = user.name.indexOf(' ');
-            const firstName = spaceIndex !== -1 ? user.name.substring(0, spaceIndex) : user.name;
-            const lastName = spaceIndex !== -1 ? user.name.substring(spaceIndex + 1) : '';
-
-            const userData = {
-              firstName: firstName,
-              lastName: lastName,
-              authEmail: user.email,
-              prefEmail: "",
-              phoneNumber: "",
-              zipcode: 92805,
-            };
-
-            const createUserConfig = {
-              method: 'post',
-              url: BASE_URL,
-              data: {
-                apiType: "user",
-                apiOperation: "post",
-                config: {
-                  pathTemplate: "/create/user",
-                  parameters: {
-                    body: userData,
-                  },
-                },
-              },
-            };
-
-            console.log("Payload for creating user:", userData);
-            let createResponse;
-            if (isProduction) {
-              createResponse = await axios(createUserConfig);
-            } else {
-              createResponse = await axios.post(
-                `${BASE_URL}/create/user`,
-                userData,
-                {
-                  headers: {
-                    'Content-Type': 'application/json',
-                  },
-                }
-              );
-            }
-
-            console.log("Create user response status:", createResponse.status);
-            if (createResponse.status === 200) {
-              console.log("User successfully created");
-              return true;
-            } else {
-              console.error("User creation failed:", createResponse.status);
-              return '/?error=We encountered an error while creating your account. Please refresh the page or click the retry button to try again later';
-            }
-          } else {
-            console.log("User found:", response.data);
+          if (createResponse.status === 200) {
             return true;
           }
+          console.error("User creation failed:", createResponse.status);
+          return '/?error=We encountered an error while creating your account. Please refresh the page or click the retry button to try again later';
         }
 
-        throw new Error("Unexpected response format");
+        if (response.status === 200) {
+          return true; // existing user
+        }
+
+        throw new Error("Unexpected response from the backend");
       } catch (error) {
-        console.log("Error encountered:", error);
+        console.log("Error encountered during sign-in:", error.message);
         return '/?error=An error occurred while checking user information. Please refresh the page or click the retry button to try again later';
       }
     },
     async redirect({ url, baseUrl }) {
-      console.log("Redirect URL:", url);
-      console.log("Redirect baseUrl:", baseUrl);
+      // Allow relative callback URLs like "/contact"
+      if (url.startsWith('/')) return `${baseUrl}${url}`;
       return url.startsWith(baseUrl) ? url : baseUrl;
     },
   },

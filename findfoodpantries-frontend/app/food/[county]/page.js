@@ -35,7 +35,7 @@ export default function FoodCounty() {
     isLoading: foodBankLoading,
     isError: foodBankError,
     error: foodBankErrorMessage,
-  } = useQuery(['foodBank'], () => withTimeout(3000, getFoodBanksByLocation(session)), {
+  } = useQuery(['foodBank'], () => withTimeout(15000, getFoodBanksByLocation(session)), {
     retry: 2,
     retryDelay: 0,
     refetchOnWindowFocus: false,

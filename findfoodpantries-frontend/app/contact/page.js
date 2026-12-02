@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { SnackBar } from '@/components/Snackbar';
 import { v4 as uuidv4 } from 'uuid';
 const axios = require('axios')
+import { API_URL } from '../api/index';
 import { signIn, useSession } from 'next-auth/react'
 
 const validateEmail = (email) => {
@@ -94,36 +95,11 @@ export default function Contact() {
       console.log("form data: ", JSON.stringify(formData))
       const userEmail = session.user.email;
 
-      // api
-      // const productionMode = process.env.NODE_ENV === 'development';
-      const productionMode = process.env.NODE_ENV === 'production';
-      const FOOD_API = 'https://d9m68ewxdg.execute-api.us-east-1.amazonaws.com/prod/foodPantryRouter';
-
-      let response;
-      if (productionMode) {
-        const config = {
-          url: FOOD_API,
-          method: 'post',
-          data: {
-            apiType: "user",
-            apiOperation: "put",
-            config: {
-              pathTemplate: "/update/user/profile/{authEmail}",
-              parameters: {
-                "authEmail": userEmail,
-                "body": formData
-              }
-            }
-          }
-        };
-        response = await axios(config);
-      } else {
-        response = await axios.put(`http://localhost:4000/api/v1/user/update/user/profile/${userEmail}`, formData, {
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        });
-      }
+      const response = await axios.put(`${API_URL}/update/user/profile/${userEmail}`, formData, {
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
 
       if (response.data) {
         showSnackbar('You successfully subscribed with foodpantryfinder!', '#4ade80');

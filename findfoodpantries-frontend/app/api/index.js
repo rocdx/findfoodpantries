@@ -1,10 +1,9 @@
 const axios = require('axios')
 const CryptoJS = require('crypto-js')
-const API_URL = process.env.NEXT_PUBLIC_API_URL
+// Base URL of the backend API, e.g. https://<backend>.vercel.app/api/v1/user
+// Falls back to the local backend when running on your computer.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1/user'
 let ASYMMETRIC_PUBLIC_KEY
-const PROD_TYPE_ENDPOINT = process.env.NEXT_PUBLIC_PROD_API_URL
-const FOOD_API = 'https://d9m68ewxdg.execute-api.us-east-1.amazonaws.com/prod/foodPantryRouter';
-const API_URL_V2 = 'http://localhost:4000/api/v1/user';
 
 export const decryptData = async (encryptedData) => {
   try {
@@ -30,104 +29,23 @@ export const decryptData = async (encryptedData) => {
 }
 
 
-// getFoodBanksByLocation("Orange County")
+// Fetches food pantries near the signed-in user's ZIP code,
+// or near the default ZIP code (Anaheim) when nobody is signed in.
 export const getFoodBanksByLocation = async (session) => {
+  const defaultZipcode = 92805;
   try {
-    let foodBankResponse;
-    if (!session) {
-      console.log("no such session")
-      const defaultCounty = 92805;
-      console.log("API URL: ", `${API_URL}/fetch/pantries/${defaultCounty}`)
-      // const productionMode = process.env.NODE_ENV === 'development';
-      const productionMode = process.env.NODE_ENV === 'production';
-      const FOOD_API = 'https://d9m68ewxdg.execute-api.us-east-1.amazonaws.com/prod/foodPantryRouter';
-      console.log(productionMode)
-      if (productionMode) {
-        const config = {
-          url: FOOD_API,
-          method: 'post',
-          data: {
-              apiType: "user",
-              apiOperation: "get",
-              config: {
-                      pathTemplate: "/fetch/pantries/{zipcode}",
-                      parameters: {
-                          "zipcode": defaultCounty
-                      }
-              }
-          }
-        };
-        foodBankResponse = await axios(config);
-      } else {
-        foodBankResponse = await axios.get(
-          `${API_URL}/fetch/pantries/${defaultCounty}`
-        )
-      }
-    } else {
-      const FOOD_API = 'https://d9m68ewxdg.execute-api.us-east-1.amazonaws.com/prod/foodPantryRouter';
-      // const productionMode = process.env.NODE_ENV === 'development';
-      const productionMode = process.env.NODE_ENV === 'production';
-      const BASE_URL = productionMode
-              ? 'https://d9m68ewxdg.execute-api.us-east-1.amazonaws.com/prod/foodPantryRouter'
-              : `${API_URL}/${session.user.email}`;
-      console.log(BASE_URL);
-      let userObj;
-  
-      if (productionMode) {
-        console.log("its prodution mode for getting user")
-          const config = {
-              url: FOOD_API,
-              method: 'post',
-              data: {
-                  apiType: "user",
-                  apiOperation: "get",
-                  config: {
-                          pathTemplate: "/{email}",
-                          parameters: {
-                              "email": session.user.email
-                          }
-                  }
-              }
-          };
-          userObj = await axios(config);
-      } else {
-              console.log("fetching user")
-              userObj = await axios.get(`${BASE_URL}`, {
-                        withCredentials: true,
-              });
-      }
-      const user = userObj.data;
-      console.log(user);
-      const userZipcode = user.zipcode;
-      console.log("API URL: ", `${API_URL}/fetch/pantries/${userZipcode}`)
-
-
-      if (productionMode) {
-        const config = {
-          url: FOOD_API,
-          method: 'post',
-          data: {
-              apiType: "user",
-              apiOperation: "get",
-              config: {
-                      pathTemplate: "/fetch/pantries/{zipcode}",
-                      parameters: {
-                          "zipcode": userZipcode
-                      }
-              }
-          }
-        };
-        foodBankResponse = await axios(config);
-      } else {
-        foodBankResponse = await axios.get(
-          `${API_URL}/fetch/pantries/${userZipcode}`
-        )
-      }
+    let zipcode = defaultZipcode;
+    if (session) {
+      const userResponse = await axios.get(`${API_URL}/${session.user.email}`, {
+        withCredentials: true,
+      });
+      zipcode = userResponse.data.zipcode || defaultZipcode;
     }
+    const foodBankResponse = await axios.get(`${API_URL}/fetch/pantries/${zipcode}`);
     return foodBankResponse.data
   } catch (error) {
-    console.log("Food bank by county error: ", error);
-    throw error 
+    console.log("Food bank by location error: ", error);
+    throw error
   }
 }
 
@@ -162,29 +80,9 @@ export const withTimeout = async (timeout, promise) => {
 
 // Function to fetch cities by ZIP code
 export const fetchCitiesByZipCode = async (zipCode) => {
-  const productionMode = process.env.NODE_ENV === 'production';
   try {
-    if (productionMode) {
-      const config = {
-        url: FOOD_API,
-        method: 'post',
-        data: {
-          apiType: 'user',
-          apiOperation: 'get',
-          config: {
-            pathTemplate: '/fetch/cities/{zipCode}',
-            parameters: {
-              zipCode: zipCode,
-            },
-          },
-        },
-      };
-      const response = await axios(config);
-      return response.data;
-    } else {
-      const response = await axios.get(`${API_URL_V2}/fetch/cities/${zipCode}`);
-      return response.data;
-    }
+    const response = await axios.get(`${API_URL}/fetch/cities/${zipCode}`);
+    return response.data;
   } catch (error) {
     console.error('Error fetching cities by ZIP code:', error);
     throw error;
@@ -193,64 +91,13 @@ export const fetchCitiesByZipCode = async (zipCode) => {
 
 // Function to upload image and create pantry
 export const uploadImageAndCreatePantry = async (formData) => {
-  const productionMode = process.env.NODE_ENV === 'production';
   try {
-    if (productionMode) {
-      // Convert formData to a plain object
-      const data = {};
-      for (let [key, value] of formData.entries()) {
-        if (key === 'file') {
-          // Convert file to base64 and include fileName and fileType
-          const file = value;
-          const base64File = await fileToBase64(file);
-          data['file'] = base64File;
-          data['fileName'] = file.name;
-          data['fileType'] = file.type;
-        } else {
-          data[key] = value;
-        }
-      }
-
-      const config = {
-        url: FOOD_API,
-        method: 'post',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        data: {
-          apiType: 'user',
-          apiOperation: 'post',
-          config: {
-            pathTemplate: '/upload/image',
-            parameters: {
-              body: data,
-            },
-          },
-        },
-      };
-      console.log(config);
-      console.log("i am going to upload a photo globally");
-      const response = await axios(config);
-      return response.data;
-    } else {
-      console.log("we are going to upload an image locally");
-      const response = await axios.post(`${API_URL_V2}/upload/image`, formData);
-      return response.data;
-    }
+    const response = await axios.post(`${API_URL}/upload/image`, formData);
+    return response.data;
   } catch (error) {
     console.error('Error uploading image or creating pantry:', error);
     throw error;
   }
-};
-
-// Helper function to convert file to Base64
-const fileToBase64 = (file) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(',')[1]); // Remove data URL prefix
-    reader.onerror = (error) => reject(error);
-    reader.readAsDataURL(file);
-  });
 };
 
 
