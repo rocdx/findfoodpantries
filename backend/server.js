@@ -36,6 +36,15 @@ app.get('/health', (req, res) => {
   res.status(200).send('OK');
 });
 
+// TEMPORARY: shows which config variable NAMES the server sees (never values).
+// Remove once the Maps key issue is solved.
+app.get('/debug/env-names', (req, res) => {
+  const names = Object.keys(process.env)
+    .filter((name) => /GOOGLE|MAPS|GMAIL|BLOB|DATABASE/i.test(name))
+    .map((name) => ({ name: JSON.stringify(name), hasValue: Boolean(process.env[name]) }));
+  res.status(200).json({ vercelEnv: process.env.VERCEL_ENV || null, names });
+});
+
 // Make sure the database is connected before handling API requests.
 // On Vercel the connection is reused between requests while the function is warm.
 app.use(async (req, res, next) => {

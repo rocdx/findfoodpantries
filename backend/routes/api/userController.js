@@ -154,8 +154,15 @@ router.get("/fetch/pantries/:zipcode", async (req, res) => {
         console.log(zipcode);
         const googleAPIUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${zipcode}&key=${process.env.GOOGLE_MAPS_API_KEY}`
         const countyResult = await axios.get(googleAPIUrl)
-        console.log(countyResult)
-        console.log(JSON.stringify(countyResult.data.results))
+        if (countyResult.data.status !== "OK" || !countyResult.data.results.length) {
+            // Don't log countyResult itself: it contains the request URL with the API key
+            console.error("Google geocode failed:", countyResult.data.status, countyResult.data.error_message);
+            return res.status(502).json({
+                message: "Could not look up this ZIP code",
+                googleStatus: countyResult.data.status,
+                googleError: countyResult.data.error_message || null,
+            });
+        }
         const temp = countyResult.data.results
         const components = temp[0].address_components
         var foundCounty = ""
